@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+data/*.sqlite*
+*.log
+.git
+.gitignore
+tests
+vitest.config.ts
+coverage
+README.md
