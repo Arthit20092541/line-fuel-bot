@@ -19,3 +19,17 @@ export const config: AppConfig = {
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   dbPath: process.env.DB_PATH ?? './data/fuel-tracker.sqlite',
 };
+
+export function getMissingConfigWarnings(cfg: AppConfig = config): string[] {
+  const warnings: string[] = [];
+  if (!cfg.channelAccessToken) {
+    warnings.push('CHANNEL_ACCESS_TOKEN is not set (LINE reply & image download disabled)');
+  }
+  if (!cfg.channelSecret) {
+    warnings.push('CHANNEL_SECRET is not set (POST /webhook will reject requests)');
+  }
+  if (!cfg.geminiApiKey) {
+    warnings.push('GEMINI_API_KEY is not set (slip image OCR disabled)');
+  }
+  return warnings;
+}

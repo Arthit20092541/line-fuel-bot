@@ -299,3 +299,44 @@ docker run -d \
 5. ไปที่แท็บ **Settings → Networking** แล้วกด **Generate Domain**
 6. นำ Domain ที่ได้ไปตั้งเป็น Webhook URL บน LINE Developers Console:
    `https://<your-app>.up.railway.app/webhook`
+
+### 4. รันผ่าน Docker Compose ในเครื่อง (พร้อม Persistent Volume)
+
+```bash
+cp .env.example .env   # ใส่คีย์ให้ครบ
+docker compose up -d --build
+```
+
+---
+
+## 🛠️ เครื่องมือเสริมสำหรับการทดสอบและตั้งค่า LINE OA
+
+### 1. ทดสอบบอทในเครื่องแบบไม่ต้องใช้ LINE Token (Local Simulator)
+
+```bash
+# รันเดโมอัตโนมัติครบทั้งโฟลว์ (ตั้งค่ารถ → เริ่มทริป → เติมน้ำมัน + OCR → จบทริป → ประวัติ)
+npm run simulate -- --demo
+
+# เปิดโหมดแชตโต้ตอบในเทอร์มินัล (พิมพ์ /ocr เพื่อจำลองการส่งรูปสลิป)
+npm run simulate
+```
+
+### 2. สร้างและติดตั้ง LINE Rich Menu อัตโนมัติ (2×3 โทนสีเขียว-เหลือง-ขาว)
+
+```bash
+# ทดสอบสร้างเทมเพลต SVG (assets/rich-menu-template.svg) และดู JSON โดยยังไม่ยิง API
+npm run setup:richmenu -- --dry-run
+
+# หลังแปลง SVG เป็น PNG (2500x1686) และใส่ CHANNEL_ACCESS_TOKEN ใน .env แล้ว:
+npm run setup:richmenu -- --image ./assets/rich-menu.png
+```
+
+### 3. GitHub Actions CI อัตโนมัติ
+
+ไฟล์ `.github/workflows/ci.yml` จะทำงานอัตโนมัติทุกครั้งที่ push หรือเปิด PR เข้า `main` โดยตรวจสอบ:
+- `npm run typecheck` (`tsc --noEmit`)
+- `npm test` (Vitest ครบทุกชุดทดสอบ)
+- `npm run build` (`tsc`)
+- `npm run simulate -- --demo` และ `npm run setup:richmenu -- --dry-run`
+- ทดสอบ `docker build` ให้แน่ใจว่าพร้อม Deploy บน Render / Railway เสมอ
+

@@ -368,4 +368,15 @@ export class DatabaseRepository {
       .all(tripId) as RefillRow[];
     return rows.map(mapRefill);
   }
+
+  ping(): boolean {
+    const row = this.db.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+    return row?.ok === 1;
+  }
+
+  close(): void {
+    if (this.db.open) {
+      this.db.close();
+    }
+  }
 }

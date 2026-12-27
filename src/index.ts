@@ -11,7 +11,7 @@ import {
   messagingApi,
   middleware,
 } from '@line/bot-sdk';
-import { config } from './config';
+import { config, getMissingConfigWarnings } from './config';
 import { createWebhookHandler } from './controllers/webhookController';
 import { initDatabase } from './db/database';
 import { DatabaseRepository } from './db/repositories';
@@ -35,11 +35,12 @@ export function createApp(deps: CreateAppDeps = {}): Express {
   const geminiApiKey = deps.geminiApiKey ?? config.geminiApiKey;
 
   let cachedDefaultHandler: ((req: Request, res: Response) => Promise<void>) | null = null;
+  let activeRepo: DatabaseRepository | undefined = deps.repo;
 
   const getDefaultWebhookHandler = (): ((req: Request, res: Response) => Promise<void>) => {
     if (!cachedDefaultHandler) {
-      const repo = deps.repo ?? new DatabaseRepository(initDatabase(config.dbPath));
-      const stateMachine = new ConversationStateMachine(repo);
+      activeRepo = activeRepo ?? new DatabaseRepository(initDatabase(config.dbPath));
+      const stateMachine = new ConversationStateMachine(activeRepo);
       const lineClient = new messagingApi.MessagingApiClient({
         channelAccessToken,
       });
@@ -47,7 +48,7 @@ export function createApp(deps: CreateAppDeps = {}): Express {
       const ocrService = new OcrService({ apiKey: geminiApiKey });
 
       cachedDefaultHandler = createWebhookHandler({
-        repo,
+        repo: activeRepo,
         stateMachine,
         lineClient,
         lineContentService,
@@ -85,10 +86,33 @@ export function createApp(deps: CreateAppDeps = {}): Express {
   // Global JSON body parser for non-webhook routes
   app.use(express.json());
 
-  app.get('/health', (_req: Request, res: Response) => {
+  app.get('/', (_req: Request, res: Response) => {
     res.status(200).json({
-      status: 'ok',
       service: 'line-fuel-tracker',
+      status: 'running',
+      endpoints: {
+        health: 'GET /health',
+        webhook: 'POST /webhook',
+      },
+    });
+  });
+
+  app.get('/health', (_req: Request, res: Response) => {
+    let dbStatus: 'connected' | 'not_initialized' | 'error' = 'not_initialized';
+    if (activeRepo) {
+      try {
+        dbStatus = activeRepo.ping() ? 'connected' : 'error';
+      } catch {
+        dbStatus = 'error';
+      }
+    }
+
+    const healthy = dbStatus !== 'error';
+    res.status(healthy ? 200 : 503).json({
+      status: healthy ? 'ok' : 'degraded',
+      service: 'line-fuel-tracker',
+      db: dbStatus,
+      uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });
   });
@@ -127,11 +151,38 @@ export function createApp(deps: CreateAppDeps = {}): Express {
 }
 
 if (require.main === module) {
+  for (const warning of getMissingConfigWarnings(config)) {
+    console.warn(`[line-fuel-tracker] Warning: ${warning}`);
+  }
+
   const db = initDatabase(config.dbPath);
   const repo = new DatabaseRepository(db);
   const app = createApp({ repo });
 
-  app.listen(config.port, () => {
+  const server = app.listen(config.port, () => {
     console.log(`[line-fuel-tracker] Server listening on port ${config.port}`);
   });
+
+  const shutdown = (signal: NodeJS.Signals) => {
+    console.log(`[line-fuel-tracker] Received ${signal}, shutting down gracefully...`);
+    server.close(() => {
+      try {
+        repo.close();
+      } catch (err) {
+        console.error('[line-fuel-tracker] Error closing database:', err);
+      }
+      process.exit(0);
+    });
+    setTimeout(() => {
+      try {
+        repo.close();
+      } catch {
+        // ignore
+      }
+      process.exit(1);
+    }, 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
